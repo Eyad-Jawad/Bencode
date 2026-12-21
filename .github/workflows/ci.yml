@@ -10,11 +10,12 @@ jobs:
       - name: Checkout the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set Up Zig
-        uses: sudo apt install zig
+      - name: Set up Zig
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.17.1
       
-      - name: Run Tests
-        parallel:
+      - parallel:
           - run: zig test main.zig
           - run: zig test main.zig -O ReleaseSafe
           - run: zig test main.zig -O ReleaseFast
