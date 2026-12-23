@@ -193,7 +193,7 @@ test "byte string with valid input" {
 }
 
 fn parseList(c: []const u8, allocator: std.mem.Allocator, depth: u8) anyerror!Item {
-    if (depth > NESTED_TYPES_DPETH_LIMIT) return ParsingListErrors.ListNestedTooDeep; 
+    if (depth > NESTED_TYPES_DPETH_LIMIT) return ParsingListErrors.ListNestedTooDeep;
 
     if (c.len < 2) return ParsingListErrors.EmptyPlaceholder;
     std.debug.assert(c[0] == 'l');
@@ -301,7 +301,7 @@ fn parseDictionary(c: []const u8, allocator: std.mem.Allocator, depth: u8) anyer
         if (dict.get(key.value.string)) |_| {
             return ParsingDictionaryErrors.DuplicateKey;
         }
-        
+
         if (std.mem.order(u8, past_key, key.value.string) != .lt) return ParsingDictionaryErrors.KeysNotSorted;
         past_key = key.value.string;
 
@@ -397,7 +397,7 @@ test "nesting too deep" {
 
     const allocator = arena.allocator();
 
-    try testing.expectError(ParsingDictionaryErrors.DictionaryNestedTooDeep, chooseParser("lllllllllllllllld1:ai42eeeeeeeeeeeeeeeeee", allocator, 0));   
+    try testing.expectError(ParsingDictionaryErrors.DictionaryNestedTooDeep, chooseParser("lllllllllllllllld1:ai42eeeeeeeeeeeeeeeeee", allocator, 0));
 }
 
 pub fn main() !void {
