@@ -16,13 +16,16 @@ const ParsingByteStringErrors = ParsingIntErrors || error{
     LengthTooLarge,
 };
 
-const ParsingListErrors = ParsingByteStringErrors || error{};
+const ParsingListErrors = ParsingByteStringErrors || error{
+    ListNestedTooDeep,
+};
 
 const ParsingDictionaryErrors = ParsingListErrors || error{
     KeyIsNotAString,
     DuplicateKey,
     KeysNotSorted,
     MissingValue,
+    DictionaryNestedTooDeep,
 };
 
 const Item = struct {
@@ -36,6 +39,9 @@ const Value = union(enum) {
     list: []Item,
     dictionary: std.StringHashMap(Item),
 };
+
+const BYTE_STRING_SIZE_LIMTI = 128;
+const NESTED_TYPES_DPETH_LIMIT = 15;
 
 fn _parseInt(digits: []const u8, negative: bool, delimiter: u8) ParsingIntErrors!Item {
     if (digits.len < 1) return ParsingIntErrors.EmptyPlaceholder; // "i-e"
@@ -130,7 +136,7 @@ fn parseByteString(c: []const u8) ParsingByteStringErrors!Item {
         else => return err,
     };
 
-    if (length.value.number > 128 or length.value.number < 0) return ParsingByteStringErrors.LengthTooLarge;
+    if (length.value.number > BYTE_STRING_SIZE_LIMTI or length.value.number < 0) return ParsingByteStringErrors.LengthTooLarge;
 
     if (length.size > c.len) return ParsingByteStringErrors.UnexpectedEOF;
 
@@ -186,7 +192,9 @@ test "byte string with valid input" {
     }
 }
 
-fn parseList(c: []const u8, allocator: std.mem.Allocator) anyerror!Item {
+fn parseList(c: []const u8, allocator: std.mem.Allocator, depth: u8) anyerror!Item {
+    if (depth > NESTED_TYPES_DPETH_LIMIT) return ParsingListErrors.ListNestedTooDeep; 
+
     if (c.len < 2) return ParsingListErrors.EmptyPlaceholder;
     std.debug.assert(c[0] == 'l');
 
@@ -195,7 +203,7 @@ fn parseList(c: []const u8, allocator: std.mem.Allocator) anyerror!Item {
     var reading_ptr: usize = 1;
 
     while (reading_ptr < c.len and c[reading_ptr] != 'e') {
-        const item = try chooseParser(c[reading_ptr..], allocator);
+        const item = try chooseParser(c[reading_ptr..], allocator, depth + 1);
 
         if (list.len <= actual_length) list = try allocator.realloc(list, list.len * 2);
 
@@ -216,9 +224,9 @@ test "parse list missing delimiter" {
 
     const allocator = arena.allocator();
 
-    try testing.expectError(ParsingListErrors.MissingDelimiter, parseList("li42e", allocator));
-    try testing.expectError(ParsingListErrors.MissingDelimiter, parseList("l7:bencode", allocator));
-    try testing.expectError(ParsingListErrors.MissingDelimiter, parseList("l ", allocator));
+    try testing.expectError(ParsingListErrors.MissingDelimiter, parseList("li42e", allocator, 0));
+    try testing.expectError(ParsingListErrors.MissingDelimiter, parseList("l7:bencode", allocator, 0));
+    try testing.expectError(ParsingListErrors.MissingDelimiter, parseList("l ", allocator, 0));
 }
 
 test "parse list empty placeholder" {
@@ -227,9 +235,9 @@ test "parse list empty placeholder" {
 
     const allocator = arena.allocator();
 
-    try testing.expectError(ParsingListErrors.EmptyPlaceholder, parseList("", allocator));
-    try testing.expectError(ParsingListErrors.EmptyPlaceholder, parseList("l", allocator));
-    try testing.expectError(ParsingListErrors.EmptyPlaceholder, parseList("e", allocator));
+    try testing.expectError(ParsingListErrors.EmptyPlaceholder, parseList("", allocator, 0));
+    try testing.expectError(ParsingListErrors.EmptyPlaceholder, parseList("l", allocator, 0));
+    try testing.expectError(ParsingListErrors.EmptyPlaceholder, parseList("e", allocator, 0));
 }
 
 test "parse list with deformed items" {
@@ -238,9 +246,9 @@ test "parse list with deformed items" {
 
     const allocator = arena.allocator();
 
-    try testing.expectError(ParsingListErrors.NonDigitCharacter, parseList("li42ei4uee", allocator));
-    try testing.expectError(ParsingListErrors.NegativeLength, parseList("li42e-7:bencodee", allocator));
-    try testing.expectError(ParsingListErrors.LeadingZero, parseList("li42ei04ee", allocator));
+    try testing.expectError(ParsingListErrors.NonDigitCharacter, parseList("li42ei4uee", allocator, 0));
+    try testing.expectError(ParsingListErrors.NegativeLength, parseList("li42e-7:bencodee", allocator, 0));
+    try testing.expectError(ParsingListErrors.LeadingZero, parseList("li42ei04ee", allocator, 0));
 }
 
 test "parse list with valid input" {
@@ -249,7 +257,7 @@ test "parse list with valid input" {
 
     const allocator = arena.allocator();
 
-    const result = try parseList("li42e7:bencodeli-42eee", allocator);
+    const result = try parseList("li42e7:bencodeli-42eee", allocator, 0);
 
     const number = result.value.list[0].value.number;
     const string = result.value.list[1].value.string;
@@ -266,19 +274,19 @@ test "parse list with valid input" {
     try testing.expectEqual(7, list.size);
 }
 
-fn parseDictionary(c: []const u8, allocator: std.mem.Allocator) anyerror!Item {
+fn parseDictionary(c: []const u8, allocator: std.mem.Allocator, depth: u8) anyerror!Item {
+    if (depth > NESTED_TYPES_DPETH_LIMIT) return ParsingDictionaryErrors.DictionaryNestedTooDeep;
+
     if (c.len < 2) return ParsingDictionaryErrors.EmptyPlaceholder;
     std.debug.assert(c[0] == 'd');
 
     var dict = std.StringHashMap(Item).init(allocator);
-    var keys = try allocator.alloc([]const u8, 4);
-    defer allocator.free(keys);
-    var actual_size: usize = 0;
     var reading_ptr: usize = 1;
+    var past_key: []const u8 = "";
 
     while (reading_ptr < c.len and c[reading_ptr] != 'e') {
         const key = parseByteString(c[reading_ptr..]) catch |e| switch (e) {
-            ParsingListErrors.NonDigitCharacter, ParsingListErrors.MissingDelimiter => return ParsingDictionaryErrors.KeyIsNotAString,
+            ParsingByteStringErrors.NonDigitCharacter, ParsingByteStringErrors.MissingDelimiter => return ParsingDictionaryErrors.KeyIsNotAString,
             else => return e,
         };
 
@@ -287,26 +295,20 @@ fn parseDictionary(c: []const u8, allocator: std.mem.Allocator) anyerror!Item {
         if (reading_ptr >= c.len) return ParsingDictionaryErrors.UnexpectedEOF;
         if (c[reading_ptr] == 'e') return ParsingDictionaryErrors.MissingValue;
 
-        const value = try chooseParser(c[reading_ptr..], allocator);
+        const value = try chooseParser(c[reading_ptr..], allocator, depth + 1);
         reading_ptr += value.size;
 
         if (dict.get(key.value.string)) |_| {
             return ParsingDictionaryErrors.DuplicateKey;
         }
-        try dict.put(key.value.string, value);
+        
+        if (std.mem.order(u8, past_key, key.value.string) != .lt) return ParsingDictionaryErrors.KeysNotSorted;
+        past_key = key.value.string;
 
-        if (actual_size >= keys.len) keys = try allocator.realloc(keys, keys.len * 2);
-        keys[actual_size] = key.value.string;
-        actual_size += 1;
+        try dict.put(key.value.string, value);
     }
 
     if (reading_ptr >= c.len or c[reading_ptr] != 'e') return ParsingListErrors.MissingDelimiter;
-
-    if (actual_size > 1) {
-        for (keys[0 .. actual_size - 1], keys[1..actual_size]) |first, second| {
-            if (std.mem.order(u8, first, second) != .lt) return ParsingDictionaryErrors.KeysNotSorted;
-        }
-    }
 
     return .{ .value = .{ .dictionary = dict }, .size = reading_ptr + 1 };
 }
@@ -317,9 +319,9 @@ test "parse dictionary empty placeholder" {
 
     const allocator = arena.allocator();
 
-    try testing.expectError(ParsingDictionaryErrors.EmptyPlaceholder, parseDictionary("", allocator));
-    try testing.expectError(ParsingDictionaryErrors.EmptyPlaceholder, parseDictionary("d", allocator));
-    try testing.expectError(ParsingDictionaryErrors.EmptyPlaceholder, parseDictionary("e", allocator));
+    try testing.expectError(ParsingDictionaryErrors.EmptyPlaceholder, parseDictionary("", allocator, 0));
+    try testing.expectError(ParsingDictionaryErrors.EmptyPlaceholder, parseDictionary("d", allocator, 0));
+    try testing.expectError(ParsingDictionaryErrors.EmptyPlaceholder, parseDictionary("e", allocator, 0));
 }
 
 test "parse dictionary key is not string" {
@@ -328,7 +330,7 @@ test "parse dictionary key is not string" {
 
     const allocator = arena.allocator();
 
-    try testing.expectError(ParsingDictionaryErrors.KeyIsNotAString, parseDictionary("di42ei43ee", allocator));
+    try testing.expectError(ParsingDictionaryErrors.KeyIsNotAString, parseDictionary("di42ei43ee", allocator, 0));
 }
 
 test "parse dictionary keys not sorted" {
@@ -337,7 +339,7 @@ test "parse dictionary keys not sorted" {
 
     const allocator = arena.allocator();
 
-    try testing.expectError(ParsingDictionaryErrors.KeysNotSorted, parseDictionary("d1:bi42e1:ai43ee", allocator));
+    try testing.expectError(ParsingDictionaryErrors.KeysNotSorted, parseDictionary("d1:bi42e1:ai43ee", allocator, 0));
 }
 
 test "parse dictionary duplicate key" {
@@ -346,7 +348,7 @@ test "parse dictionary duplicate key" {
 
     const allocator = arena.allocator();
 
-    try testing.expectError(ParsingDictionaryErrors.DuplicateKey, parseDictionary("d1:bi42e1:bi43ee", allocator));
+    try testing.expectError(ParsingDictionaryErrors.DuplicateKey, parseDictionary("d1:bi42e1:bi43ee", allocator, 0));
 }
 
 test "parse dictionary missing delimiter" {
@@ -355,7 +357,7 @@ test "parse dictionary missing delimiter" {
 
     const allocator = arena.allocator();
 
-    try testing.expectError(ParsingDictionaryErrors.MissingDelimiter, parseDictionary("d1:bi42e1:ci43e", allocator));
+    try testing.expectError(ParsingDictionaryErrors.MissingDelimiter, parseDictionary("d1:bi42e1:ci43e", allocator, 0));
 }
 
 test "parse dictionary valid input" {
@@ -364,7 +366,7 @@ test "parse dictionary valid input" {
 
     const allocator = arena.allocator();
 
-    const dict = try parseDictionary("d7:bencodei42e4:eyadi1ee", allocator);
+    const dict = try parseDictionary("d7:bencodei42e4:eyadi1ee", allocator, 0);
 
     const num1 = dict.value.dictionary.get("bencode").?.value.number;
     const num2 = dict.value.dictionary.get("eyad").?.value.number;
@@ -374,12 +376,12 @@ test "parse dictionary valid input" {
     try testing.expectEqual(24, dict.size);
 }
 
-fn chooseParser(c: []const u8, allocator: std.mem.Allocator) anyerror!Item {
+fn chooseParser(c: []const u8, allocator: std.mem.Allocator, depth: u8) anyerror!Item {
     if (c.len < 2) return ParsingByteStringErrors.MissingDelimiter;
 
     switch (c[0]) {
-        'l' => return try parseList(c, allocator),
-        'd' => return try parseDictionary(c, allocator),
+        'l' => return try parseList(c, allocator, depth),
+        'd' => return try parseDictionary(c, allocator, depth),
         'i' => return try parseInt(c),
         else => |char| {
             if (char == '-') return ParsingByteStringErrors.NegativeLength;
@@ -389,12 +391,21 @@ fn chooseParser(c: []const u8, allocator: std.mem.Allocator) anyerror!Item {
     }
 }
 
+test "nesting too deep" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+
+    const allocator = arena.allocator();
+
+    try testing.expectError(ParsingDictionaryErrors.DictionaryNestedTooDeep, chooseParser("lllllllllllllllld1:ai42eeeeeeeeeeeeeeeeee", allocator, 0));   
+}
+
 pub fn main() !void {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
 
     const allocator = arena.allocator();
-    const dictionary = try parseDictionary("d4:eyadi1e4:fyadi2ee", allocator);
+    const dictionary = try parseDictionary("d4:eyadi1e4:fyadi2ee", allocator, 0);
     std.debug.print("Number: {any}\n", .{dictionary});
 
     return;
