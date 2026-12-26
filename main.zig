@@ -382,9 +382,9 @@ fn chooseParser(c: []const u8, allocator: std.mem.Allocator, depth: u8) anyerror
         'l' => return try parseList(c, allocator, depth),
         'd' => return try parseDictionary(c, allocator, depth),
         'i' => return try parseInt(c),
+        '0'...'9' => return try parseByteString(c),
         else => |char| {
             if (char == '-') return ParsingByteStringErrors.NegativeLength;
-            if (char >= '0' and char <= '9') return try parseByteString(c);
             return ParsingByteStringErrors.MissingDelimiter;
         },
     }
