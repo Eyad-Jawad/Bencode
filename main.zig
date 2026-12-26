@@ -40,7 +40,7 @@ const Value = union(enum) {
     dictionary: std.StringHashMap(Item),
 };
 
-const BYTE_STRING_SIZE_LIMTI = 128;
+const BYTE_STRING_SIZE_LIMTI = 128 * 1024;
 const NESTED_TYPES_DPETH_LIMIT = 15;
 
 fn _parseInt(digits: []const u8, negative: bool, delimiter: u8) ParsingIntErrors!Item {
@@ -163,7 +163,6 @@ test "byte string unexpected EOF" {
 }
 
 test "byte string length too large" {
-    try testing.expectError(ParsingByteStringErrors.LengthTooLarge, parseByteString("129:"));
     try testing.expectError(ParsingByteStringErrors.LengthTooLarge, parseByteString("12312348923456784567834567844:"));
 }
 
@@ -177,17 +176,17 @@ test "byte string empty placeholder" {
 test "byte string with valid input" {
     {
         const item = try parseByteString("0:");
-        try testing.expect(std.mem.eql(u8, "", item.value.string));
+        try testing.expectEqualStrings("", item.value.string);
         try testing.expectEqual(2, item.size);
     }
     {
         const item = try parseByteString("1:a");
-        try testing.expect(std.mem.eql(u8, "a", item.value.string));
+        try testing.expectEqualStrings("a", item.value.string);
         try testing.expectEqual(3, item.size);
     }
     {
         const item = try parseByteString("7:bencode");
-        try testing.expect(std.mem.eql(u8, "bencode", item.value.string));
+        try testing.expectEqualStrings("bencode", item.value.string);
         try testing.expectEqual(9, item.size);
     }
 }
@@ -264,7 +263,7 @@ test "parse list with valid input" {
     const list = result.value.list[2];
 
     try testing.expectEqual(42, number);
-    try testing.expect(std.mem.eql(u8, "bencode", string));
+    try testing.expectEqualStrings("bencode", string);
 
     const nested_number = list.value.list[0].value.number;
 
@@ -400,13 +399,101 @@ test "nesting too deep" {
     try testing.expectError(ParsingDictionaryErrors.DictionaryNestedTooDeep, chooseParser("lllllllllllllllld1:ai42eeeeeeeeeeeeeeeeee", allocator, 0));
 }
 
-pub fn main() !void {
+fn readBenCode(c: []const u8, allocator: std.mem.Allocator) ![]Item {
+    var idx: usize = 0;
+    var items = try allocator.alloc(Item, 3);
+    var actual_size: usize = 0;
+
+    while (idx < c.len) {
+        if (actual_size >= items.len) items = try allocator.realloc(items, items.len * 2);
+
+        const item = try chooseParser(c[idx..], allocator, 0);
+
+        idx += item.size;
+        items[actual_size] = item;
+        actual_size += 1;
+    }
+
+    items = try allocator.realloc(items, actual_size);
+    return items;
+}
+
+test "readBenCode with valid input" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+
+    const allocator = arena.allocator();
+
+    const items = try readBenCode("li42eeli43ee", allocator);
+    const num1 = items[0].value.list[0].value.number;
+    const num2 = items[1].value.list[0].value.number;
+
+    try testing.expectEqual(num1, 42);
+    try testing.expectEqual(num2, 43);
+    try testing.expectEqual(6, items[0].size);
+    try testing.expectEqual(6, items[1].size);
+}
+
+fn printItemsFormatted(item: Item, tab_level: u8) void {
+    switch (item.value) {
+        .number => |n| {
+            std.debug.print("{}", .{n});
+        },
+        .string => |s| {
+            std.debug.print("{s}", .{s});
+        },
+        .list => |l| {
+            std.debug.print("[\n", .{});
+            for (l) |i| {
+                std.debug.print("\t", .{});
+                printItemsFormatted(i, tab_level + 1);
+            }
+
+            std.debug.print("\n", .{});
+            for (0..tab_level) |_| {
+                std.debug.print("\t", .{});
+            }
+            std.debug.print("]\n", .{});
+        },
+        .dictionary => |d| {
+            std.debug.print("{{\n", .{});
+
+            var iter = d.iterator();
+            while (iter.next()) |entry| {
+                const key = entry.key_ptr.*;
+                const value = entry.value_ptr.*;
+
+                std.debug.print("\t{s} : ", .{key});
+                printItemsFormatted(value, tab_level + 1);
+            }
+            std.debug.print("\n", .{});
+            for (0..tab_level) |_| {
+                std.debug.print("\t", .{});
+            }
+            std.debug.print("}}\n", .{});
+        },
+    }
+
+    return;
+}
+
+pub fn main(init: std.process.Init) !void {
+    const io = init.io;
+    const cwd = std.Io.Dir;
+    const dir = std.Io.Dir.cwd();
+
+    var buffer: [1000]u8 = undefined;
+    const bytes_read = try cwd.readFile(dir, io, "bunny.torrent", &buffer);
+
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
 
     const allocator = arena.allocator();
-    const dictionary = try parseDictionary("d4:eyadi1e4:fyadi2ee", allocator, 0);
-    std.debug.print("Number: {any}\n", .{dictionary});
+
+    const items = try readBenCode(bytes_read, allocator);
+    for (items) |item| {
+        printItemsFormatted(item, 0);
+    }
 
     return;
 }
