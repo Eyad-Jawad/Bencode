@@ -303,7 +303,7 @@ fn parseDictionary(c: []const u8, allocator: std.mem.Allocator, depth: u8) anyer
             const order = std.mem.order(u8, past_key.?, key.value.string);
             if (order == .gt) return ParsingDictionaryErrors.KeysNotSorted;
             if (order == .eq) return ParsingDictionaryErrors.DuplicateKey;
-        } 
+        }
 
         past_key = key.value.string;
 
@@ -488,7 +488,7 @@ fn printItems(item: Item, allocator: std.mem.Allocator) ![]u8 {
             return try std.fmt.allocPrint(allocator, "i{d}e", .{n});
         },
         .string => |s| {
-            return try std.fmt.allocPrint(allocator, "{d}:{s}", .{s.len, s});
+            return try std.fmt.allocPrint(allocator, "{d}:{s}", .{ s.len, s });
         },
         .list => |l| {
             var list: std.ArrayList(u8) = .empty;
@@ -497,7 +497,7 @@ fn printItems(item: Item, allocator: std.mem.Allocator) ![]u8 {
                 try list.appendSlice(allocator, try printItems(i, allocator));
             }
             try list.appendSlice(allocator, "e");
-            
+
             return list.items;
         },
         .dictionary => |d| {
@@ -514,7 +514,7 @@ fn printItems(item: Item, allocator: std.mem.Allocator) ![]u8 {
                 try dict.appendSlice(allocator, try printItems(value, allocator));
             }
             try dict.appendSlice(allocator, "e");
-            
+
             return dict.items;
         },
     }
@@ -548,7 +548,7 @@ test "printItems doesn't corrupt data" {
 
     for (cases) |case| {
         const decoded = try readBenCode(case, allocator);
-        const encoded = try printItems(.{.value = .{ .list = decoded }, .size = 0}, allocator);
+        const encoded = try printItems(.{ .value = .{ .list = decoded }, .size = 0 }, allocator);
 
         try testing.expectEqualStrings(case, encoded[1 .. encoded.len - 1]);
     }
