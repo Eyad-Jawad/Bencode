@@ -485,7 +485,7 @@ fn printItems(item: Item) void {
             std.debug.print("i{d}e", .{n});
         },
         .string => |s| {
-            std.debug.print("{d}:{s}", .{s.len, s});
+            std.debug.print("{d}:{s}", .{ s.len, s });
         },
         .list => |l| {
             std.debug.print("l", .{});
@@ -502,7 +502,7 @@ fn printItems(item: Item) void {
                 const key = entry.key_ptr.*;
                 const value = entry.value_ptr.*;
 
-                printItems(Item{.value = .{.string = key}, .size = 0});
+                printItems(Item{ .value = .{ .string = key }, .size = 0 });
                 printItems(value);
             }
             std.debug.print("e", .{});
