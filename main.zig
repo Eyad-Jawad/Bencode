@@ -445,15 +445,15 @@ fn printItemsFormatted(item: Item, tab_level: u8) void {
         .list => |l| {
             std.debug.print("[\n", .{});
             for (l) |i| {
-                std.debug.print("\t", .{});
+                for (0..tab_level + 1) |_|
+                    std.debug.print("\t", .{});
                 printItemsFormatted(i, tab_level + 1);
+                std.debug.print("\n", .{});
             }
 
-            std.debug.print("\n", .{});
-            for (0..tab_level) |_| {
+            for (0..tab_level) |_|
                 std.debug.print("\t", .{});
-            }
-            std.debug.print("]\n", .{});
+            std.debug.print("]", .{});
         },
         .dictionary => |d| {
             std.debug.print("{{\n", .{});
@@ -463,14 +463,49 @@ fn printItemsFormatted(item: Item, tab_level: u8) void {
                 const key = entry.key_ptr.*;
                 const value = entry.value_ptr.*;
 
-                std.debug.print("\t{s} : ", .{key});
+                for (0..tab_level + 1) |_|
+                    std.debug.print("\t", .{});
+
+                std.debug.print("{s} : ", .{key});
                 printItemsFormatted(value, tab_level + 1);
+                std.debug.print("\n", .{});
             }
-            std.debug.print("\n", .{});
-            for (0..tab_level) |_| {
+            for (0..tab_level) |_|
                 std.debug.print("\t", .{});
+            std.debug.print("}}", .{});
+        },
+    }
+
+    return;
+}
+
+fn printItems(item: Item) void {
+    switch (item.value) {
+        .number => |n| {
+            std.debug.print("i{d}e", .{n});
+        },
+        .string => |s| {
+            std.debug.print("{d}:{s}", .{s.len, s});
+        },
+        .list => |l| {
+            std.debug.print("l", .{});
+            for (l) |i| {
+                printItems(i);
             }
-            std.debug.print("}}\n", .{});
+            std.debug.print("e", .{});
+        },
+        .dictionary => |d| {
+            std.debug.print("d", .{});
+
+            var iter = d.iterator();
+            while (iter.next()) |entry| {
+                const key = entry.key_ptr.*;
+                const value = entry.value_ptr.*;
+
+                printItems(Item{.value = .{.string = key}, .size = 0});
+                printItems(value);
+            }
+            std.debug.print("e", .{});
         },
     }
 
@@ -483,7 +518,7 @@ pub fn main(init: std.process.Init) !void {
     const dir = std.Io.Dir.cwd();
 
     var buffer: [1000]u8 = undefined;
-    const bytes_read = try cwd.readFile(dir, io, "bunny.torrent", &buffer);
+    const bytes_read = try cwd.readFile(dir, io, "folder.torrent", &buffer);
 
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
@@ -493,6 +528,8 @@ pub fn main(init: std.process.Init) !void {
     const items = try readBenCode(bytes_read, allocator);
     for (items) |item| {
         printItemsFormatted(item, 0);
+        std.debug.print("\n", .{});
+        printItems(item);
     }
 
     return;
