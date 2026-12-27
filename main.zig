@@ -37,7 +37,7 @@ const Value = union(enum) {
     number: i128,
     string: []const u8,
     list: []Item,
-    dictionary: std.StringHashMap(Item),
+    dictionary: std.array_hash_map.String(Item),
 };
 
 const BYTE_STRING_SIZE_LIMTI = 128 * 1024;
@@ -48,7 +48,7 @@ fn _parseInt(digits: []const u8, negative: bool, delimiter: u8) ParsingIntErrors
     if (digits[0] == '0') {
         if (digits.len > 1 and digits[1] != delimiter) return ParsingIntErrors.LeadingZero; // "i01e", "i-01e"
         if (negative) return ParsingIntErrors.NegativeZero; // "i-0e"
-    }
+    } else if (digits[0] == delimiter) return ParsingIntErrors.EmptyPlaceholder;
 
     var value: i128 = 0;
     for (digits, 1..) |d, i| {
@@ -83,9 +83,11 @@ fn parseInt(c: []const u8) ParsingIntErrors!Item {
 
 test "empty placeholders" {
     try testing.expectError(ParsingIntErrors.EmptyPlaceholder, parseInt("ie"));
+    try testing.expectError(ParsingIntErrors.EmptyPlaceholder, parseInt("iee"));
     try testing.expectError(ParsingIntErrors.EmptyPlaceholder, parseInt("i"));
     try testing.expectError(ParsingIntErrors.EmptyPlaceholder, parseInt("e"));
     try testing.expectError(ParsingIntErrors.EmptyPlaceholder, parseInt("i-e"));
+    try testing.expectError(ParsingIntErrors.EmptyPlaceholder, parseInt("i-ee"));
 }
 
 test "missing delimiter" {
@@ -279,9 +281,9 @@ fn parseDictionary(c: []const u8, allocator: std.mem.Allocator, depth: u8) anyer
     if (c.len < 2) return ParsingDictionaryErrors.EmptyPlaceholder;
     std.debug.assert(c[0] == 'd');
 
-    var dict = std.StringHashMap(Item).init(allocator);
+    var dict = try std.array_hash_map.String(Item).init(allocator, &.{}, &.{});
     var reading_ptr: usize = 1;
-    var past_key: []const u8 = "";
+    var past_key: ?[]const u8 = null;
 
     while (reading_ptr < c.len and c[reading_ptr] != 'e') {
         const key = parseByteString(c[reading_ptr..]) catch |e| switch (e) {
@@ -297,14 +299,15 @@ fn parseDictionary(c: []const u8, allocator: std.mem.Allocator, depth: u8) anyer
         const value = try chooseParser(c[reading_ptr..], allocator, depth + 1);
         reading_ptr += value.size;
 
-        if (dict.get(key.value.string)) |_| {
-            return ParsingDictionaryErrors.DuplicateKey;
-        }
+        if (past_key != null) {
+            const order = std.mem.order(u8, past_key.?, key.value.string);
+            if (order == .gt) return ParsingDictionaryErrors.KeysNotSorted;
+            if (order == .eq) return ParsingDictionaryErrors.DuplicateKey;
+        } 
 
-        if (std.mem.order(u8, past_key, key.value.string) != .lt) return ParsingDictionaryErrors.KeysNotSorted;
         past_key = key.value.string;
 
-        try dict.put(key.value.string, value);
+        try dict.put(allocator, key.value.string, value);
     }
 
     if (reading_ptr >= c.len or c[reading_ptr] != 'e') return ParsingListErrors.MissingDelimiter;
@@ -479,37 +482,76 @@ fn printItemsFormatted(item: Item, tab_level: u8) void {
     return;
 }
 
-fn printItems(item: Item) void {
+fn printItems(item: Item, allocator: std.mem.Allocator) ![]u8 {
     switch (item.value) {
         .number => |n| {
-            std.debug.print("i{d}e", .{n});
+            return try std.fmt.allocPrint(allocator, "i{d}e", .{n});
         },
         .string => |s| {
-            std.debug.print("{d}:{s}", .{ s.len, s });
+            return try std.fmt.allocPrint(allocator, "{d}:{s}", .{s.len, s});
         },
         .list => |l| {
-            std.debug.print("l", .{});
+            var list: std.ArrayList(u8) = .empty;
+            try list.appendSlice(allocator, "l");
             for (l) |i| {
-                printItems(i);
+                try list.appendSlice(allocator, try printItems(i, allocator));
             }
-            std.debug.print("e", .{});
+            try list.appendSlice(allocator, "e");
+            
+            return list.items;
         },
         .dictionary => |d| {
-            std.debug.print("d", .{});
+            var dict: std.ArrayList(u8) = .empty;
+            try dict.appendSlice(allocator, "d");
 
             var iter = d.iterator();
             while (iter.next()) |entry| {
                 const key = entry.key_ptr.*;
                 const value = entry.value_ptr.*;
 
-                printItems(Item{ .value = .{ .string = key }, .size = 0 });
-                printItems(value);
+                const bencoded_key = try printItems(Item{ .value = .{ .string = key }, .size = 0 }, allocator);
+                try dict.appendSlice(allocator, bencoded_key);
+                try dict.appendSlice(allocator, try printItems(value, allocator));
             }
-            std.debug.print("e", .{});
+            try dict.appendSlice(allocator, "e");
+            
+            return dict.items;
         },
     }
+}
 
-    return;
+test "printItems doesn't corrupt data" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+
+    const allocator = arena.allocator();
+
+    const cases = [_][]const u8{
+        "i0e",
+        "i-42e",
+        "i170141183460469231731687303715884105727e",
+        "0:",
+        "4:éé", // length is in bytes, not characters
+        "7:i42eeel", // looks like bencode, is just a string
+        "le",
+        "de",
+        "llleee",
+        "lde0:e",
+        "d0:i1e1:Ai2e1:ai3e2:aai4e1:bi5ee", // byte-order sorting, empty key
+        "d1:ad1:bld1:ci-7eeee1:z0:e",
+        // small torrent with binary data in pieces
+        "d8:announce31:http://tracker.example/announce4:infod6:lengthi1024e" ++
+            "4:name8:test.txt12:piece lengthi16384e6:pieces20:" ++
+            "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0d\x1b\x7f\x80\xfe\xff:ei" ++
+            "ee",
+    };
+
+    for (cases) |case| {
+        const decoded = try readBenCode(case, allocator);
+        const encoded = try printItems(.{.value = .{ .list = decoded }, .size = 0}, allocator);
+
+        try testing.expectEqualStrings(case, encoded[1 .. encoded.len - 1]);
+    }
 }
 
 pub fn main(init: std.process.Init) !void {
@@ -529,7 +571,8 @@ pub fn main(init: std.process.Init) !void {
     for (items) |item| {
         printItemsFormatted(item, 0);
         std.debug.print("\n", .{});
-        printItems(item);
+        const bencoded_items = try printItems(item, allocator);
+        std.debug.print("\n{s}\n", .{bencoded_items});
     }
 
     return;
