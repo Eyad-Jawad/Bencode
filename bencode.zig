@@ -399,7 +399,7 @@ test "nesting too deep" {
 
     const allocator = arena.allocator();
 
-    try testing.expectError(ParsingDictionaryErrors.DictionaryNestedTooDeep, chooseParser("lllllllllllllllld1:ai42eeeeeeeeeeeeeeeeee", allocator, 0));
+    try testing.expectError(ParsingDictionaryErrors.DictionaryNestedTooDeep, chooseParser("llllllllllllllld1:ai42eeeeeeeeeeeeeeeee", allocator, 0));
 }
 
 pub fn readBenCode(c: []const u8, allocator: std.mem.Allocator) ![]Item {
