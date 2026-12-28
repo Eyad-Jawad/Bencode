@@ -28,20 +28,20 @@ const ParsingDictionaryErrors = ParsingListErrors || error{
     DictionaryNestedTooDeep,
 };
 
-const Item = struct {
+pub const Item = struct {
     value: Value,
     size: u64, // the size of the string, bytes read, ex: "i42e" is size 4, "0:" is size 2, and etc.
 };
 
-const Value = union(enum) {
+pub const Value = union(enum) {
     number: i128,
     string: []const u8,
     list: []Item,
     dictionary: std.array_hash_map.String(Item),
 };
 
-const BYTE_STRING_SIZE_LIMTI = 128 * 1024 * 1024;
-const NESTED_TYPES_DPETH_LIMIT = 15;
+const BYTE_STRING_SIZE_LIMIT = 128 * 1024 * 1024;
+const NESTED_TYPES_DPETH_LIMIT = 14;
 
 fn _parseInt(digits: []const u8, negative: bool, delimiter: u8) ParsingIntErrors!Item {
     if (digits.len < 1) return ParsingIntErrors.EmptyPlaceholder; // "i-e"
@@ -138,7 +138,7 @@ fn parseByteString(c: []const u8) ParsingByteStringErrors!Item {
         else => return err,
     };
 
-    if (length.value.number > BYTE_STRING_SIZE_LIMTI or length.value.number < 0) return ParsingByteStringErrors.LengthTooLarge;
+    if (length.value.number > BYTE_STRING_SIZE_LIMIT or length.value.number < 0) return ParsingByteStringErrors.LengthTooLarge;
 
     if (length.size > c.len) return ParsingByteStringErrors.UnexpectedEOF;
 

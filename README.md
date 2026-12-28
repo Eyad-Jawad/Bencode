@@ -7,7 +7,7 @@ You can parse a file that is bencoded by calling:
 
 ```Zig
 
-    const items: []Items = try readBenCode(bytes_read, allocator);
+    const items: []Item = try readBenCode(bytes_read, allocator);
 
 ```
 
@@ -91,7 +91,7 @@ error{
 
 Well, I think the names say enough. Although the tracing could use more logging.  
 
-Lastly, there are two more things to be considered, `BYTE_STRING_SIZE_LIMTI` is about 128mb, and `NESTED_TYPES_DPETH_LIMIT = 15`, which means lists and dictionaries can't be nested more than 15 times.  
+Lastly, there are two more things to be considered, `BYTE_STRING_SIZE_LIMIT` is about 128mb, and `NESTED_TYPES_DEPTH_LIMIT = 14`, which means lists and dictionaries can't be nested more than 15 times.  
 
 ## Example Program
 
@@ -99,18 +99,18 @@ Lastly, there are two more things to be considered, `BYTE_STRING_SIZE_LIMTI` is 
 
 const std = @import("std");
 const bencode = @import("./bencode");
+
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
     const cwd = std.Io.Dir;
     const dir = std.Io.Dir.cwd();
 
-    var buffer: [1000]u8 = undefined;
-    const bytes_read = try cwd.readFile(dir, io, "folder.torrent", &buffer);
-
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
 
     const allocator = arena.allocator();
+
+    const bytes_read = try cwd.readFileAlloc(dir, io, "folder.torrent", allocator, .unlimited);
 
     const items = try bencode.readBenCode(bytes_read, allocator);
     for (items) |item| {
