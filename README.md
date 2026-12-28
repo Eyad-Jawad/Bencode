@@ -93,7 +93,37 @@ Well, I think the names say enough. Although the tracing could use more logging.
 
 Lastly, there are two more things to be considered, `BYTE_STRING_SIZE_LIMTI` is about 128kb, which is small so you should change it, and `NESTED_TYPES_DPETH_LIMIT = 15`, which means lists and dictionaries can't be nested more than 15 times.  
 
----
+## Example Program
+
+```Zig
+
+const std = @import("std");
+const bencode = @import("./bencode");
+pub fn main(init: std.process.Init) !void {
+    const io = init.io;
+    const cwd = std.Io.Dir;
+    const dir = std.Io.Dir.cwd();
+
+    var buffer: [1000]u8 = undefined;
+    const bytes_read = try cwd.readFile(dir, io, "folder.torrent", &buffer);
+
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+
+    const allocator = arena.allocator();
+
+    const items = try readBenCode(bytes_read, allocator);
+    for (items) |item| {
+        printItemsFormatted(item, 0);
+        std.debug.print("\n", .{});
+        const bencoded_items = try printItems(item, allocator);
+        std.debug.print("\n{s}\n", .{bencoded_items});
+    }
+
+    return;
+}
+
+```
 
 And that's it, thanks for reading,  
 - Eyad

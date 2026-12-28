@@ -402,7 +402,7 @@ test "nesting too deep" {
     try testing.expectError(ParsingDictionaryErrors.DictionaryNestedTooDeep, chooseParser("lllllllllllllllld1:ai42eeeeeeeeeeeeeeeeee", allocator, 0));
 }
 
-fn readBenCode(c: []const u8, allocator: std.mem.Allocator) ![]Item {
+pub fn readBenCode(c: []const u8, allocator: std.mem.Allocator) ![]Item {
     var idx: usize = 0;
     var items = try allocator.alloc(Item, 3);
     var actual_size: usize = 0;
@@ -482,7 +482,7 @@ fn printItemsFormatted(item: Item, tab_level: u8) void {
     return;
 }
 
-fn printItems(item: Item, allocator: std.mem.Allocator) ![]u8 {
+pub fn printItems(item: Item, allocator: std.mem.Allocator) ![]u8 {
     switch (item.value) {
         .number => |n| {
             return try std.fmt.allocPrint(allocator, "i{d}e", .{n});
@@ -552,28 +552,4 @@ test "printItems doesn't corrupt data" {
 
         try testing.expectEqualStrings(case, encoded[1 .. encoded.len - 1]);
     }
-}
-
-pub fn main(init: std.process.Init) !void {
-    const io = init.io;
-    const cwd = std.Io.Dir;
-    const dir = std.Io.Dir.cwd();
-
-    var buffer: [1000]u8 = undefined;
-    const bytes_read = try cwd.readFile(dir, io, "folder.torrent", &buffer);
-
-    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
-    defer arena.deinit();
-
-    const allocator = arena.allocator();
-
-    const items = try readBenCode(bytes_read, allocator);
-    for (items) |item| {
-        printItemsFormatted(item, 0);
-        std.debug.print("\n", .{});
-        const bencoded_items = try printItems(item, allocator);
-        std.debug.print("\n{s}\n", .{bencoded_items});
-    }
-
-    return;
 }
