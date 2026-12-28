@@ -16,10 +16,10 @@ jobs:
           version: 0.17.1
       
       - parallel:
-          - run: zig test main.zig
-          - run: zig test main.zig -O ReleaseSafe
-          - run: zig test main.zig -O ReleaseFast
-          - run: zig test main.zig -O ReleaseSmall
+          - run: zig test bencode.zig
+          - run: zig test bencode.zig -O ReleaseSafe
+          - run: zig test bencode.zig -O ReleaseFast
+          - run: zig test bencode.zig -O ReleaseSmall
       
       - name: Check Formatting
         run: zig fmt --check .
