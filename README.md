@@ -112,11 +112,9 @@ pub fn main(init: std.process.Init) !void {
 
     const allocator = arena.allocator();
 
-    const items = try readBenCode(bytes_read, allocator);
+    const items = try bencode.readBenCode(bytes_read, allocator);
     for (items) |item| {
-        printItemsFormatted(item, 0);
-        std.debug.print("\n", .{});
-        const bencoded_items = try printItems(item, allocator);
+        const bencoded_items = try bencode.printItems(item, allocator);
         std.debug.print("\n{s}\n", .{bencoded_items});
     }
 
