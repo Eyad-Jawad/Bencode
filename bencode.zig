@@ -40,7 +40,7 @@ const Value = union(enum) {
     dictionary: std.array_hash_map.String(Item),
 };
 
-const BYTE_STRING_SIZE_LIMTI = 128 * 1024;
+const BYTE_STRING_SIZE_LIMTI = 128 * 1024 * 1024;
 const NESTED_TYPES_DPETH_LIMIT = 15;
 
 fn _parseInt(digits: []const u8, negative: bool, delimiter: u8) ParsingIntErrors!Item {

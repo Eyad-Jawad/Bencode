@@ -55,7 +55,7 @@ const Value = union(enum) {
 
 ```
 
-If you have, say, a list of numers, you can access the first number as follows: 
+If you have, say, a list of numbers, you can access the first number as follows: 
 
 ```Zig
 
@@ -65,7 +65,7 @@ list.value.list[0].value.number
 
 ```
 ---
-Most of the function that can return an error, have their errors at the start of the file, but you'll encounter these, as well as allocation errors:
+You might encounter these errors when you call the methods (as well as allocation errors):
 
 ```Zig
 
@@ -91,7 +91,7 @@ error{
 
 Well, I think the names say enough. Although the tracing could use more logging.  
 
-Lastly, there are two more things to be considered, `BYTE_STRING_SIZE_LIMTI` is about 128kb, which is small so you should change it, and `NESTED_TYPES_DPETH_LIMIT = 15`, which means lists and dictionaries can't be nested more than 15 times.  
+Lastly, there are two more things to be considered, `BYTE_STRING_SIZE_LIMTI` is about 128mb, and `NESTED_TYPES_DPETH_LIMIT = 15`, which means lists and dictionaries can't be nested more than 15 times.  
 
 ## Example Program
 
